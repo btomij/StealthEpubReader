@@ -9,7 +9,8 @@ public static class CamouflageService
     {
         ("None", "無偽裝 (純小說)"),
         ("SystemLog", "系統 Log 偽裝外殼"),
-        ("CSharpCode", "C# 程式碼註解偽裝")
+        ("CSharpCode", "C# 程式碼註解偽裝"),
+        ("PowerShell", "PowerShell 終端機外殼")
     };
 
     private static readonly string[] LogModules =
@@ -32,6 +33,16 @@ public static class CamouflageService
         "if (!TryResolveDescriptor(request.Header, out var descriptor)) throw new InvalidOperationException();"
     };
 
+    private static readonly string[] PowerShellCommands =
+    {
+        "Get-WinEvent -LogName 'Microsoft-Windows-Diagnostics-Performance/Operational' -MaxEvents 25 | Format-List",
+        "Invoke-RestMethod -Uri 'https://internal-api.corp.local/v2/health/nodes' -Method Get -TimeoutSec 15",
+        "Test-NetConnection -ComputerName 'sql-prod-tw-02.corp.local' -Port 1433 -InformationLevel Detailed",
+        "Get-Process | Where-Object { $_.WorkingSet64 -gt 150MB } | Select-Object Id, ProcessName, CPU",
+        "dotnet build ./src/Core.Infrastructure/Core.Infrastructure.csproj -c Release --no-restore",
+        "Get-Service -Name 'W3SVC','MSSQLSERVER','Docker*' -ErrorAction SilentlyContinue | Format-Table -AutoSize"
+    };
+
     public static string FormatChapterContent(ChapterContent chapter, string camouflageMode)
     {
         if (string.IsNullOrEmpty(camouflageMode) || camouflageMode == "None" || chapter.Paragraphs.Count == 0)
@@ -47,6 +58,11 @@ public static class CamouflageService
         if (camouflageMode == "CSharpCode")
         {
             return FormatAsCSharpCode(chapter);
+        }
+
+        if (camouflageMode == "PowerShell")
+        {
+            return FormatAsPowerShell(chapter);
         }
 
         return chapter.FullText;
@@ -108,6 +124,37 @@ public static class CamouflageService
 
         sb.AppendLine("    }");
         sb.AppendLine("}");
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string FormatAsPowerShell(ChapterContent chapter)
+    {
+        var sb = new StringBuilder();
+        var baseTime = DateTime.Now.AddMinutes(-12);
+
+        sb.AppendLine("PowerShell 7.5.0 (Microsoft .NET 10.0.201-x64)");
+        sb.AppendLine("PS C:\\dev\\workspace> Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force");
+        sb.AppendLine($"PS C:\\dev\\workspace> Invoke-ModuleDiagnostics -Partition \"Seg-{chapter.Index + 1:000}\" -Verbose");
+        sb.AppendLine();
+
+        for (int i = 0; i < chapter.Paragraphs.Count; i++)
+        {
+            if (i > 0 && i % 4 == 0)
+            {
+                string cmd = PowerShellCommands[(i / 4 + chapter.Index) % PowerShellCommands.Length];
+                sb.AppendLine($"PS C:\\dev\\workspace> {cmd}");
+            }
+
+            string ts = baseTime.AddSeconds(i * 1.45).ToString("HH:mm:ss.fff");
+            string prefix = (i % 3 == 0)
+                ? $"VERBOSE: [{ts}] [Job-{104 + (i % 12)}]"
+                : $"[Output::{ts}]";
+
+            sb.AppendLine($"{prefix} {chapter.Paragraphs[i]}");
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("PS C:\\dev\\workspace> _");
         return sb.ToString().TrimEnd();
     }
 

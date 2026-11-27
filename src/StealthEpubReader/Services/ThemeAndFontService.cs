@@ -33,6 +33,16 @@ public static class ThemeAndFontService
         },
         new ThemePreset
         {
+            Name = "PowerShell 經典藍 (終端機)",
+            Description = "Windows PowerShell 經典深藍底配灰白字 (#012456)，完美偽裝成 PS 視窗",
+            BackgroundHex = "#012456",
+            TextHex = "#EEEDF0",
+            BackgroundOpacity = 0.92,
+            TextOpacity = 0.90,
+            RecommendedFont = "Consolas"
+        },
+        new ThemePreset
+        {
             Name = "Office 報表灰 (Excel/Word 淺色)",
             Description = "白底配淺灰字，貼在 Excel、Word 或網頁上毫不突兀",
             BackgroundHex = "#FFFFFF",

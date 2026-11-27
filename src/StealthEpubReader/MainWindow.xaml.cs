@@ -260,6 +260,7 @@ public partial class MainWindow : Window
         {
             "SystemLog" => "偽裝:Log",
             "CSharpCode" => "偽裝:C#",
+            "PowerShell" => "偽裝:PS",
             _ => "偽裝:無"
         };
         BtnCamouflageCycle.Content = camShort;
@@ -414,7 +415,15 @@ public partial class MainWindow : Window
         double chapterPct = Math.Round(ratio * 100.0, 0);
         string shieldTag = _storage.Settings.ExcludeFromCapture ? "[防截圖] " : "";
         string ghostTag = _win32Stealth.IsClickThroughEnabled ? "[穿透中:Alt+G/F8解除] " : "";
-        StatusTextBlock.Text = $"{ghostTag}{shieldTag}{_currentBook.Title} · [{_currentBook.CurrentChapterIndex + 1}/{_currentBook.TotalChapters}] {_currentBook.CurrentChapterTitle} ({chapterPct}% | 全書 {_currentBook.OverallProgressPercent:0.0}%)";
+
+        if (_storage.Settings.CamouflageMode == "PowerShell")
+        {
+            StatusTextBlock.Text = $"{ghostTag}{shieldTag}Windows PowerShell · PS C:\\dev\\workspace> [Ch.{_currentBook.CurrentChapterIndex + 1}/{_currentBook.TotalChapters} · {chapterPct}% | Total {_currentBook.OverallProgressPercent:0.0}%]";
+        }
+        else
+        {
+            StatusTextBlock.Text = $"{ghostTag}{shieldTag}{_currentBook.Title} · [{_currentBook.CurrentChapterIndex + 1}/{_currentBook.TotalChapters}] {_currentBook.CurrentChapterTitle} ({chapterPct}% | 全書 {_currentBook.OverallProgressPercent:0.0}%)";
+        }
     }
 
     private void SaveCurrentBookProgressImmediately()
@@ -1013,6 +1022,7 @@ public partial class MainWindow : Window
         {
             "None" => "SystemLog",
             "SystemLog" => "CSharpCode",
+            "CSharpCode" => "PowerShell",
             _ => "None"
         };
         _storage.Settings.CamouflageMode = next;

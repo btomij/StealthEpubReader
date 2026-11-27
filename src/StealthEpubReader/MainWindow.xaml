@@ -115,7 +115,7 @@
                     <!-- 右側偽裝與設定控制 -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="BtnAutoScrollToggle" Style="{StaticResource StealthBtn}" Content="巡航:關" ToolTip="開啟/暫停自動平滑滾動巡航 (F5)" Click="BtnAutoScrollToggle_Click" />
-                        <Button x:Name="BtnCamouflageCycle" Style="{StaticResource StealthBtn}" Content="偽裝:無" ToolTip="循環切換內文偽裝外殼：無 / 系統Log / C#註解 (Ctrl+L)" Click="BtnCamouflageCycle_Click" />
+                        <Button x:Name="BtnCamouflageCycle" Style="{StaticResource StealthBtn}" Content="偽裝:無" ToolTip="循環切換內文偽裝外殼：無 / 系統Log / C#註解 / PowerShell終端機 (Ctrl+L)" Click="BtnCamouflageCycle_Click" />
                         <Button x:Name="BtnGhostClickThrough" Style="{StaticResource StealthBtn}" Content="穿透" ToolTip="開啟滑鼠點擊穿透幽靈模式 (Alt+G 隨時切換，穿透時可用 Alt+J / Alt+K 上下滾動)" Click="BtnGhostClickThrough_Click" />
                         <Button x:Name="BtnAutoHideToggle" Style="{StaticResource StealthBtn}" Content="自動隱形:關" ToolTip="開啟後，滑鼠移開視窗即自動變為 0% 完全透明" Click="BtnAutoHideToggle_Click" />
                         <Button x:Name="BtnSettings" Style="{StaticResource StealthBtn}" Content="設定" ToolTip="調整字型、顏色、雙層透明度、防截圖與老闆鍵模式 (Ctrl+,)" Click="BtnSettings_Click" />
@@ -395,6 +395,7 @@
                                 <TextBox x:Name="BgHexBox" Grid.Column="1" Background="#2A2D2E" Foreground="#DDDDDD" BorderBrush="#44888888" Padding="4,2" FontSize="11" LostFocus="ColorHexBox_LostFocus" KeyDown="ColorHexBox_KeyDown" />
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="4,0,8,0">
                                     <Button Style="{StaticResource StealthBtn}" Content="深灰" Tag="#1E1E1E" Click="QuickBgColor_Click" />
+                                    <Button Style="{StaticResource StealthBtn}" Content="PS藍" Tag="#012456" Click="QuickBgColor_Click" />
                                     <Button Style="{StaticResource StealthBtn}" Content="純黑" Tag="#0D0D0D" Click="QuickBgColor_Click" />
                                     <Button Style="{StaticResource StealthBtn}" Content="純白" Tag="#FFFFFF" Click="QuickBgColor_Click" />
                                 </StackPanel>
@@ -424,6 +425,7 @@
                                     <ComboBoxItem Content="無偽裝 (純小說)" Tag="None" />
                                     <ComboBoxItem Content="系統 Log 日誌外殼" Tag="SystemLog" />
                                     <ComboBoxItem Content="C# 程式碼註解外殼" Tag="CSharpCode" />
+                                    <ComboBoxItem Content="PowerShell 終端機外殼" Tag="PowerShell" />
                                 </ComboBox>
 
                                 <TextBlock Grid.Column="2" Text="老闆鍵動作：" Foreground="#CCCCCC" FontSize="11" VerticalAlignment="Center" />
