@@ -30,7 +30,9 @@ public partial class MainWindow : Window
     private readonly StorageService _storage = new();
     private readonly EpubEngineService _epubEngine = new();
     private readonly Win32StealthService _win32Stealth = new();
+    private readonly UpdateService _updateService = new();
     private readonly DispatcherTimer _autoScrollTimer;
+    private bool _isUpdateCheckInProgress;
 
     private BookItem? _currentBook;
     private ChapterContent? _currentChapter;
@@ -89,6 +91,7 @@ public partial class MainWindow : Window
             EnsureWindowVisibleAndInteractive();
             OpenSettingsDrawer();
         });
+        _win32Stealth.TrayCheckUpdateRequested += () => Dispatcher.Invoke(() => _ = CheckForUpdatesAsync(isManual: true));
         _win32Stealth.TrayExitRequested += () => Dispatcher.Invoke(Close);
 
         _win32Stealth.Initialize(
@@ -123,6 +126,9 @@ public partial class MainWindow : Window
                 await ImportAndOpenBookAsync(samplePath, switchImmediately: true);
             }
         }
+
+        // 啟動延遲 2 秒後於背景非同步靜默檢查更新
+        _ = ScheduleStartupUpdateCheckAsync();
     }
 
     private void RestoreWindowBounds()
@@ -1774,6 +1780,112 @@ public partial class MainWindow : Window
         SaveCurrentBookProgressImmediately();
         _win32Stealth.Dispose();
         _epubEngine.Dispose();
+    }
+
+    #endregion
+
+    #region 自動更新檢查與套用
+
+    private async Task ScheduleStartupUpdateCheckAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            await CheckForUpdatesAsync(isManual: false);
+        }
+        catch
+        {
+            // 背景檢查失敗靜默忽略
+        }
+    }
+
+    private async Task CheckForUpdatesAsync(bool isManual)
+    {
+        if (_isUpdateCheckInProgress)
+        {
+            return;
+        }
+
+        _isUpdateCheckInProgress = true;
+        try
+        {
+            var result = await _updateService.CheckForUpdateAsync();
+
+            if (result.IsError)
+            {
+                if (isManual)
+                {
+                    var openFallback = System.Windows.MessageBox.Show(
+                        $"{result.ErrorMessage}\n\n是否改為開啟瀏覽器前往 GitHub Release 頁面查看？",
+                        "檢查更新失敗",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning);
+
+                    if (openFallback == MessageBoxResult.Yes)
+                    {
+                        UpdateService.OpenReleasePage(result.ReleasePageUrl);
+                    }
+                }
+                return;
+            }
+
+            if (!result.IsUpdateAvailable)
+            {
+                if (isManual)
+                {
+                    System.Windows.MessageBox.Show(
+                        $"目前已是最新版本 (v{result.CurrentVersion})。",
+                        "檢查更新",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+                return;
+            }
+
+            string promptMessage =
+                $"發現新版本！\n\n" +
+                $"目前版本：v{result.CurrentVersion}\n" +
+                $"最新版本：v{result.LatestVersion}\n\n" +
+                $"更新說明摘要：\n{result.ReleaseNotesSummary}\n\n" +
+                $"是否立即下載並更新？（更新時將自動保留您的使用者設定檔與書庫資料）";
+
+            var confirm = System.Windows.MessageBox.Show(
+                promptMessage,
+                "發現新版本",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information);
+
+            if (confirm != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            try
+            {
+                await _updateService.DownloadAndLaunchUpdaterAsync(result);
+
+                // 正確釋放全域 Hook、系統匣圖示與檔案鎖定後安全退出，交由更新腳本覆蓋並重啟
+                Close();
+                System.Windows.Application.Current.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                var openFallback = System.Windows.MessageBox.Show(
+                    $"下載或套用更新時發生錯誤：\n{ex.Message}\n\n是否開啟瀏覽器前往 GitHub Release 頁面手動下載？",
+                    "更新失敗",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Error);
+
+                if (openFallback == MessageBoxResult.Yes)
+                {
+                    UpdateService.OpenReleasePage(result.ReleasePageUrl);
+                }
+            }
+        }
+        finally
+        {
+            _isUpdateCheckInProgress = false;
+        }
     }
 
     #endregion

@@ -157,6 +157,7 @@ public class Win32StealthService : IDisposable
     public event Action? TrayToggleVisibilityRequested;
     public event Action? TrayOpenLibraryRequested;
     public event Action? TrayOpenSettingsRequested;
+    public event Action? TrayCheckUpdateRequested;
     public event Action? TrayExitRequested;
 
     public static IReadOnlyList<string> SupportedBossKeys { get; } = new[]
@@ -459,6 +460,7 @@ public class Win32StealthService : IDisposable
         menu.Items.Add("切換滑鼠穿透幽靈模式 (Alt+G / F8)", null, (_, _) => TriggerGhostToggleDebounced());
         menu.Items.Add("開啟極簡圖書館 / 搜尋 / 書籤 (Ctrl+B)", null, (_, _) => TrayOpenLibraryRequested?.Invoke());
         menu.Items.Add("外觀、字型與防抓包設定 (Ctrl+,)", null, (_, _) => TrayOpenSettingsRequested?.Invoke());
+        menu.Items.Add("檢查更新", null, (_, _) => TrayCheckUpdateRequested?.Invoke());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("儲存並結束", null, (_, _) => TrayExitRequested?.Invoke());
 

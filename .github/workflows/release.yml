@@ -1,0 +1,85 @@
+name: Release StealthEpubReader
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g., 1.0.0 or v1.0.1-beta.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10.0.x
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve version numbers
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $raw = "${{ github.event.inputs.version }}".Trim()
+          } else {
+            $raw = "${{ github.ref_name }}".Trim()
+          }
+
+          $cleanVersion = $raw -replace '^v', ''
+          $tagName = "v$cleanVersion"
+          $asmVersion = ($cleanVersion -split '-')[0]
+          $isPrerelease = if ($cleanVersion -match '-') { 'true' } else { 'false' }
+
+          "tag_name=$tagName" >> $env:GITHUB_OUTPUT
+          "version=$cleanVersion" >> $env:GITHUB_OUTPUT
+          "asm_version=$asmVersion" >> $env:GITHUB_OUTPUT
+          "is_prerelease=$isPrerelease" >> $env:GITHUB_OUTPUT
+
+          Write-Host "Tag: $tagName | Version: $cleanVersion | Assembly/FileVersion: $asmVersion | Prerelease: $isPrerelease"
+
+      - name: Restore dependencies
+        shell: pwsh
+        run: dotnet restore src/StealthEpubReader/StealthEpubReader.csproj -r win-x64
+
+      - name: Publish portable win-x64 release
+        shell: pwsh
+        run: |
+          dotnet publish src/StealthEpubReader/StealthEpubReader.csproj `
+            -c Release `
+            -r win-x64 `
+            --no-self-contained `
+            -p:Version=${{ steps.version.outputs.version }} `
+            -p:AssemblyVersion=${{ steps.version.outputs.asm_version }} `
+            -p:FileVersion=${{ steps.version.outputs.asm_version }} `
+            -p:DebugType=None `
+            -p:DebugSymbols=false `
+            -o publish
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $zipName = "StealthEpubReader-v${{ steps.version.outputs.version }}-win-x64.zip"
+          Compress-Archive -Path "publish\*" -DestinationPath $zipName -Force
+          "zip_name=$zipName" >> $env:GITHUB_OUTPUT
+          Get-Item $zipName | Select-Object Name, Length
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: StealthEpubReader ${{ steps.version.outputs.tag_name }}
+          files: ${{ steps.version.outputs.zip_name }}
+          generate_release_notes: true
+          prerelease: ${{ steps.version.outputs.is_prerelease == 'true' }}
