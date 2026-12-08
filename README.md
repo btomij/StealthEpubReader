@@ -12,6 +12,13 @@
 - **🔍 全書關鍵字搜尋 (`Ctrl+F`) & 多重書籤管理 (`Ctrl+D`)**：支援跨章節關鍵字搜尋並定位段落，以及一鍵新增/管理閱讀書籤。
 - **🎨 雙層獨立透明度 & 系統字型自由切換**：背景透明度 (`0%~100%`) 與文字透明度 (`10%~100%`) 完全分離；支援所有 Windows 系統字型（置頂 `Consolas`、`Cascadia Mono`、`Microsoft JhengHei UI` 等）與 6 組上班保護色預設集。
 - **✋ 全視窗任意位置按住拖曳**：點住小說內文或視窗任一非按鈕區域皆可直接拖移視窗。
+- **🔄 免安裝綠色版詢問式自動更新**：啟動 2 秒後於背景靜默檢查新版本，也可於系統匣右鍵選單點選「檢查更新」；確認更新後自動下載覆蓋並安全重啟，完整保留 `data\` 書庫與個人化設定檔。
+
+## 免安裝版下載與系統需求
+
+- **系統需求**：Windows 10/11 (x64) 與 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
+- **下載方式**：前往 [GitHub Releases](https://github.com/btomij/StealthEpubReader/releases) 下載最新的 `StealthEpubReader-v*-win-x64.zip`，解壓後直接執行 `StealthEpubReader.exe` 即可使用。
+- **自動更新**：系統匣右鍵選單提供「檢查更新」，更新時會自動跳過既有的 `appsettings.json` 與 `data\` 目錄（`settings.json`、`library.json` 與書庫書籍）。
 
 ## 建置與執行
 
