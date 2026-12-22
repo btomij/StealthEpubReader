@@ -44,7 +44,22 @@ public partial class MainWindow : Window
     private bool _leftClickPending = false;
     private System.Windows.Point _leftDownPoint;
     private double _savedPanicScrollOffset = 0.0;
+    private double _savedPanicScrollRatio = 0.0;
     private double? _savedCompactHeight;
+
+    private bool IsVerticalLayoutActive
+    {
+        get
+        {
+            if (_isPanicFakeScreenActive) return false;
+            return _storage.Settings.ReadingDirectionMode switch
+            {
+                "Vertical" => true,
+                "Horizontal" => false,
+                _ => _epubEngine.IsNativeVertical
+            };
+        }
+    }
 
     private static readonly SolidColorBrush HitTestInvisibleBrush = CreateFrozenBrush(Color.FromArgb(2, 0, 0, 0));
     private static readonly SolidColorBrush SubtleBorderBrush = CreateFrozenBrush(Color.FromArgb(36, 136, 136, 136));
@@ -190,7 +205,8 @@ public partial class MainWindow : Window
         BgHexBox.Text = s.BackgroundHex;
         TextHexBox.Text = s.TextHex;
 
-        // 4. 載入偽裝外殼、老闆鍵動作與防抓包選項
+        // 4. 載入偽裝外殼、排版方向、老闆鍵動作與防抓包選項
+        SelectComboByTag(ReadingDirectionCombo, s.ReadingDirectionMode);
         SelectComboByTag(CamouflageModeCombo, s.CamouflageMode);
         SelectComboByTag(BossKeyActionCombo, s.BossKeyAction);
 
@@ -232,21 +248,44 @@ public partial class MainWindow : Window
 
         var textBrush = ThemeAndFontService.CreateTextBrush(s.TextHex, s.TextOpacity);
         ReaderTextBlock.Foreground = textBrush;
+        ReaderVerticalView.Foreground = textBrush;
         StatusTextBlock.Foreground = textBrush;
 
         try
         {
-            ReaderTextBlock.FontFamily = new FontFamily(s.FontFamily);
-            StatusTextBlock.FontFamily = new FontFamily(s.FontFamily);
+            var font = new FontFamily(s.FontFamily);
+            ReaderTextBlock.FontFamily = font;
+            ReaderVerticalView.FontFamily = font;
+            StatusTextBlock.FontFamily = font;
         }
         catch
         {
-            ReaderTextBlock.FontFamily = new FontFamily("Microsoft JhengHei UI");
+            var fallback = new FontFamily("Microsoft JhengHei UI");
+            ReaderTextBlock.FontFamily = fallback;
+            ReaderVerticalView.FontFamily = fallback;
         }
 
-        ReaderTextBlock.FontSize = Math.Clamp(s.FontSize, 10, 36);
-        ReaderTextBlock.LineHeight = Math.Max(12, Math.Round(ReaderTextBlock.FontSize * s.LineHeightMultiplier));
+        double clampedFontSize = Math.Clamp(s.FontSize, 10, 36);
+        bool verticalLayoutMetricsChanged =
+            Math.Abs(ReaderVerticalView.FontSize - clampedFontSize) > 0.01 ||
+            Math.Abs(ReaderVerticalView.LineHeightMultiplier - s.LineHeightMultiplier) > 0.001 ||
+            !string.Equals(ReaderVerticalView.FontFamily?.Source, ReaderTextBlock.FontFamily?.Source, StringComparison.OrdinalIgnoreCase);
+
+        ReaderTextBlock.FontSize = clampedFontSize;
+        ReaderTextBlock.LineHeight = Math.Max(12, Math.Round(clampedFontSize * s.LineHeightMultiplier));
         ReaderTextBlock.Padding = new Thickness(s.HorizontalPadding, 6, s.HorizontalPadding, 14);
+
+        ReaderVerticalView.FontSize = clampedFontSize;
+        ReaderVerticalView.LineHeightMultiplier = s.LineHeightMultiplier;
+        ReaderVerticalView.Padding = new Thickness(s.HorizontalPadding, 8, s.HorizontalPadding, 14);
+
+        if (verticalLayoutMetricsChanged && !_isInitializing && !_isRestoringScroll && IsVerticalLayoutActive && _currentBook != null)
+        {
+            double savedRatio = _currentBook.ScrollRatio;
+            _isRestoringScroll = true;
+            ScrollToProgressRatio(savedRatio);
+            _isRestoringScroll = false;
+        }
 
         if (FontSizeValueText != null) FontSizeValueText.Text = $"{s.FontSize:0}pt";
         if (LineHeightValueText != null) LineHeightValueText.Text = $"{s.LineHeightMultiplier:0.00}x";
@@ -261,6 +300,14 @@ public partial class MainWindow : Window
         BtnAutoHideToggle.Content = s.AutoHideOnMouseLeave ? "自動隱形:開" : "自動隱形:關";
         BtnAutoScrollToggle.Content = _autoScrollTimer.IsEnabled ? "巡航:開" : "巡航:關";
         BtnGhostClickThrough.Content = _win32Stealth.IsClickThroughEnabled ? "穿透:開(Alt+G)" : "穿透";
+
+        string dirShort = s.ReadingDirectionMode switch
+        {
+            "Vertical" => "排:直",
+            "Horizontal" => "排:橫",
+            _ => _epubEngine.IsNativeVertical ? "排:自動(直)" : "排:自動(橫)"
+        };
+        BtnReadingDirectionCycle.Content = dirShort;
 
         string camShort = s.CamouflageMode switch
         {
@@ -346,13 +393,79 @@ public partial class MainWindow : Window
 
             _currentBook = book;
             _storage.Settings.LastOpenedBookId = book.Id;
+            UpdateTopBarStatusButtons();
 
             await LoadChapterAsync(book.CurrentChapterIndex, book.ScrollRatio, book.VerticalOffset);
             _storage.SaveImmediately();
         }
         catch (Exception ex)
         {
-            ReaderTextBlock.Text = $"無法開啟書籍：{ex.Message}\n請按 Ctrl+B 開啟書庫選擇其他書籍，或直接將 .epub 檔案拖曳至此視窗。";
+            ApplyReadingDirectionLayoutMode(isVertical: false);
+            SetReaderDisplayText($"無法開啟書籍：{ex.Message}\n請按 Ctrl+B 開啟書庫選擇其他書籍，或直接將 .epub 檔案拖曳至此視窗。");
+        }
+    }
+
+    private void ApplyReadingDirectionLayoutMode(bool isVertical)
+    {
+        if (isVertical)
+        {
+            ReaderTextBlock.Visibility = Visibility.Collapsed;
+            ReaderVerticalView.Visibility = Visibility.Visible;
+            ReaderScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            ReaderScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            ReaderScrollViewer.PanningMode = PanningMode.HorizontalOnly;
+
+            if (ReaderScrollViewer.ActualHeight > 20)
+            {
+                ReaderVerticalView.ViewportHeight = ReaderScrollViewer.ActualHeight;
+            }
+            if (ReaderScrollViewer.ActualWidth > 20)
+            {
+                ReaderVerticalView.MinViewportWidth = ReaderScrollViewer.ActualWidth;
+            }
+        }
+        else
+        {
+            ReaderVerticalView.Visibility = Visibility.Collapsed;
+            ReaderTextBlock.Visibility = Visibility.Visible;
+            ReaderScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            ReaderScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            ReaderScrollViewer.PanningMode = PanningMode.VerticalOnly;
+        }
+    }
+
+    private void SetReaderDisplayText(string text)
+    {
+        ReaderTextBlock.Text = text;
+        ReaderVerticalView.Text = text;
+    }
+
+    private void ScrollToProgressRatio(double targetScrollRatio, double fallbackVerticalOffset = 0.0)
+    {
+        double clampedRatio = Math.Clamp(targetScrollRatio, 0.0, 1.0);
+        ReaderScrollViewer.UpdateLayout();
+
+        if (IsVerticalLayoutActive)
+        {
+            double maxH = ReaderScrollViewer.ScrollableWidth;
+            double targetH = maxH > 0.5 ? (1.0 - clampedRatio) * maxH : 0.0;
+            ReaderScrollViewer.ScrollToHorizontalOffset(targetH);
+            ReaderVerticalView.UpdateVisibleHorizontalRange(ReaderScrollViewer.HorizontalOffset, ReaderScrollViewer.ViewportWidth);
+        }
+        else
+        {
+            if (clampedRatio > 0.0 && ReaderScrollViewer.ScrollableHeight > 0)
+            {
+                ReaderScrollViewer.ScrollToVerticalOffset(clampedRatio * ReaderScrollViewer.ScrollableHeight);
+            }
+            else if (fallbackVerticalOffset > 0.0)
+            {
+                ReaderScrollViewer.ScrollToVerticalOffset(fallbackVerticalOffset);
+            }
+            else
+            {
+                ReaderScrollViewer.ScrollToTop();
+            }
         }
     }
 
@@ -369,21 +482,9 @@ public partial class MainWindow : Window
         _currentBook.CurrentChapterTitle = _currentChapter.Title;
         _currentBook.LastReadTime = DateTime.Now;
 
-        ReaderTextBlock.Text = CamouflageService.FormatChapterContent(_currentChapter, _storage.Settings.CamouflageMode);
-        ReaderScrollViewer.UpdateLayout();
-
-        if (targetScrollRatio > 0.0 && ReaderScrollViewer.ScrollableHeight > 0)
-        {
-            ReaderScrollViewer.ScrollToVerticalOffset(targetScrollRatio * ReaderScrollViewer.ScrollableHeight);
-        }
-        else if (fallbackOffset > 0.0)
-        {
-            ReaderScrollViewer.ScrollToVerticalOffset(fallbackOffset);
-        }
-        else
-        {
-            ReaderScrollViewer.ScrollToTop();
-        }
+        ApplyReadingDirectionLayoutMode(IsVerticalLayoutActive);
+        SetReaderDisplayText(CamouflageService.FormatChapterContent(_currentChapter, _storage.Settings.CamouflageMode));
+        ScrollToProgressRatio(targetScrollRatio, fallbackOffset);
 
         _isRestoringScroll = false;
         UpdateReadingProgressAndStatus();
@@ -395,13 +496,9 @@ public partial class MainWindow : Window
 
         double currentRatio = _currentBook.ScrollRatio;
         _isRestoringScroll = true;
-        ReaderTextBlock.Text = CamouflageService.FormatChapterContent(_currentChapter, _storage.Settings.CamouflageMode);
-        ReaderScrollViewer.UpdateLayout();
-
-        if (currentRatio > 0.0 && ReaderScrollViewer.ScrollableHeight > 0)
-        {
-            ReaderScrollViewer.ScrollToVerticalOffset(currentRatio * ReaderScrollViewer.ScrollableHeight);
-        }
+        ApplyReadingDirectionLayoutMode(IsVerticalLayoutActive);
+        SetReaderDisplayText(CamouflageService.FormatChapterContent(_currentChapter, _storage.Settings.CamouflageMode));
+        ScrollToProgressRatio(currentRatio);
         _isRestoringScroll = false;
         UpdateReadingProgressAndStatus();
     }
@@ -410,17 +507,29 @@ public partial class MainWindow : Window
     {
         if (_currentBook == null || _isPanicFakeScreenActive) return;
 
-        double scrollable = ReaderScrollViewer.ScrollableHeight;
-        double offset = ReaderScrollViewer.VerticalOffset;
-        double ratio = scrollable > 0.5 ? Math.Clamp(offset / scrollable, 0.0, 1.0) : 0.0;
+        double ratio;
+        if (IsVerticalLayoutActive)
+        {
+            double scrollableW = ReaderScrollViewer.ScrollableWidth;
+            double offsetH = ReaderScrollViewer.HorizontalOffset;
+            ratio = scrollableW > 0.5 ? Math.Clamp(1.0 - (offsetH / scrollableW), 0.0, 1.0) : 0.0;
+            _currentBook.VerticalOffset = offsetH;
+        }
+        else
+        {
+            double scrollableH = ReaderScrollViewer.ScrollableHeight;
+            double offsetV = ReaderScrollViewer.VerticalOffset;
+            ratio = scrollableH > 0.5 ? Math.Clamp(offsetV / scrollableH, 0.0, 1.0) : 0.0;
+            _currentBook.VerticalOffset = offsetV;
+        }
 
-        _currentBook.VerticalOffset = offset;
         _currentBook.ScrollRatio = ratio;
         _currentBook.LastReadTime = DateTime.Now;
 
         double chapterPct = Math.Round(ratio * 100.0, 0);
         string shieldTag = _storage.Settings.ExcludeFromCapture ? "[防截圖] " : "";
         string ghostTag = _win32Stealth.IsClickThroughEnabled ? "[穿透中:Alt+G/F8解除] " : "";
+        string layoutTag = IsVerticalLayoutActive ? "[直] " : "";
 
         if (_storage.Settings.CamouflageMode == "PowerShell")
         {
@@ -428,7 +537,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            StatusTextBlock.Text = $"{ghostTag}{shieldTag}{_currentBook.Title} · [{_currentBook.CurrentChapterIndex + 1}/{_currentBook.TotalChapters}] {_currentBook.CurrentChapterTitle} ({chapterPct}% | 全書 {_currentBook.OverallProgressPercent:0.0}%)";
+            StatusTextBlock.Text = $"{ghostTag}{shieldTag}{layoutTag}{_currentBook.Title} · [{_currentBook.CurrentChapterIndex + 1}/{_currentBook.TotalChapters}] {_currentBook.CurrentChapterTitle} ({chapterPct}% | 全書 {_currentBook.OverallProgressPercent:0.0}%)";
         }
     }
 
@@ -478,6 +587,26 @@ public partial class MainWindow : Window
 
         // 每 50ms 推進 (AutoScrollSpeed / 20) 像素
         double step = Math.Max(0.25, _storage.Settings.AutoScrollSpeed * 0.05);
+        if (IsVerticalLayoutActive)
+        {
+            if (ReaderScrollViewer.HorizontalOffset <= 0.5)
+            {
+                if (_currentBook != null && _currentBook.CurrentChapterIndex < _epubEngine.TotalChapters - 1)
+                {
+                    await LoadChapterAsync(_currentBook.CurrentChapterIndex + 1, 0.0);
+                }
+                else
+                {
+                    StopAutoScroll();
+                }
+            }
+            else
+            {
+                ReaderScrollViewer.ScrollToHorizontalOffset(Math.Max(0.0, ReaderScrollViewer.HorizontalOffset - step));
+            }
+            return;
+        }
+
         if (ReaderScrollViewer.VerticalOffset >= ReaderScrollViewer.ScrollableHeight - 0.5)
         {
             if (_currentBook != null && _currentBook.CurrentChapterIndex < _epubEngine.TotalChapters - 1)
@@ -602,6 +731,41 @@ public partial class MainWindow : Window
     private async Task PageTurnOrNextChapterAsync(bool forward)
     {
         double step = _storage.Settings.ScrollStepPixels;
+
+        if (IsVerticalLayoutActive)
+        {
+            double pageStepH = Math.Max(step, ReaderScrollViewer.ViewportWidth * 0.85);
+            if (forward)
+            {
+                if (ReaderScrollViewer.HorizontalOffset <= 1.0)
+                {
+                    if (_currentBook != null && _currentBook.CurrentChapterIndex < _epubEngine.TotalChapters - 1)
+                    {
+                        await LoadChapterAsync(_currentBook.CurrentChapterIndex + 1, 0.0);
+                    }
+                }
+                else
+                {
+                    ReaderScrollViewer.ScrollToHorizontalOffset(Math.Max(0.0, ReaderScrollViewer.HorizontalOffset - pageStepH));
+                }
+            }
+            else
+            {
+                if (ReaderScrollViewer.HorizontalOffset >= ReaderScrollViewer.ScrollableWidth - 1.0)
+                {
+                    if (_currentBook != null && _currentBook.CurrentChapterIndex > 0)
+                    {
+                        await LoadChapterAsync(_currentBook.CurrentChapterIndex - 1, 1.0);
+                    }
+                }
+                else
+                {
+                    ReaderScrollViewer.ScrollToHorizontalOffset(Math.Min(ReaderScrollViewer.ScrollableWidth, ReaderScrollViewer.HorizontalOffset + pageStepH));
+                }
+            }
+            return;
+        }
+
         double pageStep = Math.Max(step, ReaderScrollViewer.ViewportHeight * 0.85);
 
         if (forward)
@@ -684,6 +848,37 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (IsVerticalLayoutActive)
+        {
+            if (down)
+            {
+                if (ReaderScrollViewer.HorizontalOffset <= 0.5 &&
+                    _currentBook != null &&
+                    _currentBook.CurrentChapterIndex < _epubEngine.TotalChapters - 1)
+                {
+                    await LoadChapterAsync(_currentBook.CurrentChapterIndex + 1, 0.0);
+                }
+                else
+                {
+                    ReaderScrollViewer.ScrollToHorizontalOffset(Math.Max(0.0, ReaderScrollViewer.HorizontalOffset - step));
+                }
+            }
+            else
+            {
+                if (ReaderScrollViewer.HorizontalOffset >= ReaderScrollViewer.ScrollableWidth - 0.5 &&
+                    _currentBook != null &&
+                    _currentBook.CurrentChapterIndex > 0)
+                {
+                    await LoadChapterAsync(_currentBook.CurrentChapterIndex - 1, 1.0);
+                }
+                else
+                {
+                    ReaderScrollViewer.ScrollToHorizontalOffset(Math.Min(ReaderScrollViewer.ScrollableWidth, ReaderScrollViewer.HorizontalOffset + step));
+                }
+            }
+            return;
+        }
+
         if (down)
         {
             if (ReaderScrollViewer.VerticalOffset >= ReaderScrollViewer.ScrollableHeight - 0.5 &&
@@ -752,6 +947,11 @@ public partial class MainWindow : Window
 
     private void ReaderScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
+        if (IsVerticalLayoutActive)
+        {
+            ReaderVerticalView.UpdateVisibleHorizontalRange(ReaderScrollViewer.HorizontalOffset, ReaderScrollViewer.ViewportWidth);
+        }
+
         if (_isInitializing || _isRestoringScroll) return;
 
         if (_isPanicFakeScreenActive)
@@ -766,6 +966,26 @@ public partial class MainWindow : Window
         if (_currentBook == null) return;
         UpdateReadingProgressAndStatus();
         _storage.ScheduleSave();
+    }
+
+    private void ReaderScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height > 20)
+        {
+            ReaderVerticalView.ViewportHeight = e.NewSize.Height;
+        }
+        if (e.NewSize.Width > 20)
+        {
+            ReaderVerticalView.MinViewportWidth = e.NewSize.Width;
+        }
+
+        if (!_isInitializing && !_isRestoringScroll && IsVerticalLayoutActive && _currentBook != null)
+        {
+            double savedRatio = _currentBook.ScrollRatio;
+            _isRestoringScroll = true;
+            ScrollToProgressRatio(savedRatio);
+            _isRestoringScroll = false;
+        }
     }
 
     private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -895,13 +1115,21 @@ public partial class MainWindow : Window
                 break;
 
             case Key.Right:
+                e.Handled = true;
+                await PageTurnOrNextChapterAsync(forward: !IsVerticalLayoutActive);
+                break;
+
+            case Key.Left:
+                e.Handled = true;
+                await PageTurnOrNextChapterAsync(forward: IsVerticalLayoutActive);
+                break;
+
             case Key.PageDown:
             case Key.Space:
                 e.Handled = true;
                 await PageTurnOrNextChapterAsync(forward: true);
                 break;
 
-            case Key.Left:
             case Key.PageUp:
                 e.Handled = true;
                 await PageTurnOrNextChapterAsync(forward: false);
@@ -945,9 +1173,11 @@ public partial class MainWindow : Window
             {
                 SaveCurrentBookProgressImmediately();
                 _savedPanicScrollOffset = ReaderScrollViewer.VerticalOffset;
+                _savedPanicScrollRatio = _currentBook?.ScrollRatio ?? 0.0;
                 _isPanicFakeScreenActive = true;
 
                 _isRestoringScroll = true;
+                ApplyReadingDirectionLayoutMode(isVertical: false);
                 ReaderTextBlock.Text = CamouflageService.GenerateFakeExceptionScreen();
                 StatusTextBlock.Text = "[DIAGNOSTIC-ERR] SqlClient Timeout (0x80131904) | WorkerPool: Degraded";
                 ReaderScrollViewer.ScrollToTop();
@@ -955,14 +1185,14 @@ public partial class MainWindow : Window
             }
             else
             {
-                // 恢復原本的小說內容與捲動位置
+                // 恢復原本的小說內容、排版方向與捲動位置
                 _isPanicFakeScreenActive = false;
                 if (_currentChapter != null)
                 {
                     _isRestoringScroll = true;
-                    ReaderTextBlock.Text = CamouflageService.FormatChapterContent(_currentChapter, _storage.Settings.CamouflageMode);
-                    ReaderScrollViewer.UpdateLayout();
-                    ReaderScrollViewer.ScrollToVerticalOffset(_savedPanicScrollOffset);
+                    ApplyReadingDirectionLayoutMode(IsVerticalLayoutActive);
+                    SetReaderDisplayText(CamouflageService.FormatChapterContent(_currentChapter, _storage.Settings.CamouflageMode));
+                    ScrollToProgressRatio(_savedPanicScrollRatio, _savedPanicScrollOffset);
                     _isRestoringScroll = false;
                     UpdateReadingProgressAndStatus();
                 }
@@ -1081,6 +1311,35 @@ public partial class MainWindow : Window
     private void TopMicroBar_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
         TopMicroBar.Opacity = 0.38;
+    }
+
+    private void BtnReadingDirectionCycle_Click(object sender, RoutedEventArgs e)
+    {
+        CycleReadingDirectionMode();
+    }
+
+    private void CycleReadingDirectionMode()
+    {
+        string next = _storage.Settings.ReadingDirectionMode switch
+        {
+            "Auto" => "Vertical",
+            "Vertical" => "Horizontal",
+            _ => "Auto"
+        };
+        ApplyReadingDirectionSetting(next);
+    }
+
+    private void ApplyReadingDirectionSetting(string mode)
+    {
+        _storage.Settings.ReadingDirectionMode = mode;
+
+        _isInitializing = true;
+        SelectComboByTag(ReadingDirectionCombo, mode);
+        _isInitializing = false;
+
+        UpdateTopBarStatusButtons();
+        RefreshChapterCamouflageDisplay();
+        _storage.ScheduleSave();
     }
 
     private void BtnAutoScrollToggle_Click(object sender, RoutedEventArgs e)
@@ -1651,6 +1910,15 @@ public partial class MainWindow : Window
         {
             TextHexBox.Text = hex;
             ApplyCustomHexInput();
+        }
+    }
+
+    private void ReadingDirectionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (ReadingDirectionCombo.SelectedItem is ComboBoxItem { Tag: string mode })
+        {
+            ApplyReadingDirectionSetting(mode);
         }
     }
 

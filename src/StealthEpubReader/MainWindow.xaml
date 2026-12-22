@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:controls="clr-namespace:StealthEpubReader.Controls"
         Title=" HostProcess"
         Width="680" Height="220"
         MinWidth="240" MinHeight="38"
@@ -114,6 +115,7 @@
 
                     <!-- 右側偽裝與設定控制 -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnReadingDirectionCycle" Style="{StaticResource StealthBtn}" Content="排:自動" ToolTip="切換閱讀排版方向：自動偵測 EPUB / 強制橫排 / 強制直排" Click="BtnReadingDirectionCycle_Click" />
                         <Button x:Name="BtnAutoScrollToggle" Style="{StaticResource StealthBtn}" Content="巡航:關" ToolTip="開啟/暫停自動平滑滾動巡航 (F5)" Click="BtnAutoScrollToggle_Click" />
                         <Button x:Name="BtnCamouflageCycle" Style="{StaticResource StealthBtn}" Content="偽裝:無" ToolTip="循環切換內文偽裝外殼：無 / 系統Log / C#註解 / PowerShell終端機 (Ctrl+L)" Click="BtnCamouflageCycle_Click" />
                         <Button x:Name="BtnGhostClickThrough" Style="{StaticResource StealthBtn}" Content="穿透" ToolTip="開啟滑鼠點擊穿透幽靈模式 (Alt+G 隨時切換，穿透時可用 Alt+J / Alt+K 上下滾動)" Click="BtnGhostClickThrough_Click" />
@@ -125,20 +127,28 @@
                 </Grid>
             </Border>
 
-            <!-- 核心閱讀區（無捲軸、支援任意滾輪手勢與任意位置按住拖曳） -->
+            <!-- 核心閱讀區（無捲軸、支援任意滾輪手勢與任意位置按住拖曳，支援橫排/直排切換） -->
             <ScrollViewer x:Name="ReaderScrollViewer"
                           Grid.Row="1"
                           VerticalScrollBarVisibility="Hidden"
                           HorizontalScrollBarVisibility="Disabled"
                           PanningMode="VerticalOnly"
                           PreviewMouseWheel="ReaderScrollViewer_PreviewMouseWheel"
-                          ScrollChanged="ReaderScrollViewer_ScrollChanged">
-                <TextBlock x:Name="ReaderTextBlock"
-                           TextWrapping="Wrap"
-                           Padding="14,6,14,14"
-                           FontSize="15"
-                           LineStackingStrategy="BlockLineHeight"
-                           LineHeight="24" />
+                          ScrollChanged="ReaderScrollViewer_ScrollChanged"
+                          SizeChanged="ReaderScrollViewer_SizeChanged">
+                <Grid>
+                    <TextBlock x:Name="ReaderTextBlock"
+                               TextWrapping="Wrap"
+                               Padding="14,6,14,14"
+                               FontSize="15"
+                               LineStackingStrategy="BlockLineHeight"
+                               LineHeight="24" />
+                    <controls:VerticalTextView x:Name="ReaderVerticalView"
+                                               Visibility="Collapsed"
+                                               Padding="14,8,14,14"
+                                               FontSize="15"
+                                               LineHeightMultiplier="1.65" />
+                </Grid>
             </ScrollViewer>
 
             <!-- 抽屜面板 1：極簡圖書館 / 章節目錄 / 書籤管理 / 全書關鍵字搜尋 -->
@@ -348,6 +358,8 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="85" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="72" />
+                                    <ColumnDefinition Width="115" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="行距倍數：" Foreground="#CCCCCC" FontSize="11" VerticalAlignment="Center" />
                                 <DockPanel Grid.Column="1" VerticalAlignment="Center">
@@ -359,6 +371,12 @@
                                     <TextBlock x:Name="AutoScrollSpeedValueText" Text="22px/s" Foreground="#CCCCCC" FontSize="11" Width="44" DockPanel.Dock="Right" TextAlignment="Right" />
                                     <Slider x:Name="AutoScrollSpeedSlider" Minimum="5" Maximum="120" SmallChange="2" LargeChange="10" ValueChanged="AutoScrollSpeedSlider_ValueChanged" />
                                 </DockPanel>
+                                <TextBlock Grid.Column="4" Text="  排版方向：" Foreground="#CCCCCC" FontSize="11" VerticalAlignment="Center" />
+                                <ComboBox x:Name="ReadingDirectionCombo" Grid.Column="5" Height="22" FontSize="11" SelectionChanged="ReadingDirectionCombo_SelectionChanged">
+                                    <ComboBoxItem Content="自動偵測 EPUB" Tag="Auto" />
+                                    <ComboBoxItem Content="強制橫排" Tag="Horizontal" />
+                                    <ComboBoxItem Content="強制直排" Tag="Vertical" />
+                                </ComboBox>
                             </Grid>
 
                             <!-- 3. 雙層獨立透明度與自訂色彩 -->

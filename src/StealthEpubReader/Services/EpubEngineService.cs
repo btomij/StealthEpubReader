@@ -19,6 +19,11 @@ public class EpubEngineService : IDisposable
     public string? CurrentFilePath { get; private set; }
     public IReadOnlyList<ChapterItem> Chapters => _chapters;
     public int TotalChapters => _chapters.Count;
+    public bool IsNativeVertical { get; private set; }
+
+    private static readonly Regex VerticalWritingModeRegex = new(
+        @"(?:-(?:epub|webkit)-)?writing-mode\s*:\s*vertical-rl",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
     /// 按需開啟 EPUB 檔案（僅載入結構與目錄，不將整本書載入記憶體）
@@ -81,7 +86,67 @@ public class EpubEngineService : IDisposable
             ? string.Join(", ", _currentBookRef.AuthorList)
             : "未知作者";
 
+        IsNativeVertical = await DetectNativeVerticalAsync(_currentBookRef, _spineFiles).ConfigureAwait(false);
+
         return (bookTitle, bookAuthor, _chapters.Count);
+    }
+
+    private static async Task<bool> DetectNativeVerticalAsync(EpubBookRef bookRef, List<EpubLocalTextContentFileRef> spineFiles)
+    {
+        try
+        {
+            // 1. 檢查 OPF <spine page-progression-direction="rtl">
+            var pageDir = bookRef.Schema?.Package?.Spine?.PageProgressionDirection;
+            if (pageDir != null &&
+                string.Equals(pageDir.ToString(), "rtl", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // 2. 檢查內嵌 CSS 樣式表是否宣告 writing-mode: vertical-rl
+            if (bookRef.Content?.Css?.Local != null)
+            {
+                foreach (var cssFile in bookRef.Content.Css.Local)
+                {
+                    try
+                    {
+                        string cssText = await cssFile.ReadContentAsTextAsync().ConfigureAwait(false);
+                        if (!string.IsNullOrEmpty(cssText) && VerticalWritingModeRegex.IsMatch(cssText))
+                        {
+                            return true;
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore unreadable CSS file
+                    }
+                }
+            }
+
+            // 3. 檢查前 3 個章節 XHTML 的內聯樣式或 <style> 區塊
+            int inspectCount = Math.Min(3, spineFiles.Count);
+            for (int i = 0; i < inspectCount; i++)
+            {
+                try
+                {
+                    string html = await spineFiles[i].ReadContentAsTextAsync().ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(html) && VerticalWritingModeRegex.IsMatch(html))
+                    {
+                        return true;
+                    }
+                }
+                catch
+                {
+                    // Ignore unreadable chapter
+                }
+            }
+        }
+        catch
+        {
+            // Fallback to horizontal if metadata inspection fails
+        }
+
+        return false;
     }
 
     private void FlattenNavItems(IEnumerable<EpubNavigationItemRef> items, Dictionary<string, string> titleMap)
@@ -360,6 +425,7 @@ public class EpubEngineService : IDisposable
         _chapterCache.Clear();
         _spineFiles.Clear();
         _chapters.Clear();
+        IsNativeVertical = false;
         if (_currentBookRef != null)
         {
             try

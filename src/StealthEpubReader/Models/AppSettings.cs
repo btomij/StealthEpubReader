@@ -7,6 +7,7 @@ public class AppSettings
     public double FontSize { get; set; } = 15.0;
     public double LineHeightMultiplier { get; set; } = 1.65;
     public double HorizontalPadding { get; set; } = 14.0;
+    public string ReadingDirectionMode { get; set; } = "Auto"; // "Auto", "Horizontal", "Vertical"
 
     // 顏色與雙層獨立透明度
     public string BackgroundHex { get; set; } = "#1E1E1E";
